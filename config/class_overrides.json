@@ -1,0 +1,11 @@
+{
+  "_note": "Kit-colour rules per clip (file-name prefix). Hue is OpenCV 0-179. Clip 1 is too far away and clip 4 has no kits, so they have no rules.",
+  "clip2_attack": [
+    {"class": "referee", "hue": [20, 34], "min_sat": 70, "min_val": 110},
+    {"class": "goalkeeper", "hue": [160, 179], "min_sat": 80, "min_val": 80}
+  ],
+  "clip3_midfield": [
+    {"class": "goalkeeper", "hue": [27, 45], "min_sat": 80, "min_val": 90},
+    {"class": "referee", "hue": [90, 110], "min_sat": 60, "min_val": 140}
+  ]
+}

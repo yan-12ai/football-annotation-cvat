@@ -107,3 +107,36 @@ def test_convert_writes_yolo_dataset(tmp_path):
     label = (out / "labels" / "train" / "frame_000.txt").read_text().split()
     assert label == ["0", "0.500000", "0.500000", "0.500000", "0.500000"]
     assert "3: ball" in (out / "data.yaml").read_text()
+
+
+# --- auto-labelling helpers -------------------------------------------------
+
+from apply_overrides import matches  # noqa: E402
+from auto_label import feet_on_pitch, nms  # noqa: E402
+
+
+def test_nms_merges_copies_but_keeps_overlapping_players():
+    dets = np.array([
+        [100, 100, 140, 200, 0.9, 0],    # player A (full-frame pass)
+        [101, 102, 139, 198, 0.8, 0],    # same player A from a tile -> merged
+        [130, 100, 175, 200, 0.85, 0],   # player B, partly overlapping A -> kept
+    ], dtype=float)
+    kept = nms(dets)
+    assert len(kept) == 2
+
+
+def test_feet_on_pitch():
+    mask = np.zeros((100, 200), bool)
+    mask[50:, :] = True                                   # pitch is the bottom half
+    assert feet_on_pitch([10, 20, 30, 70], mask)          # feet at y=70, on the pitch
+    assert not feet_on_pitch([10, 5, 30, 30], mask)       # feet at y=30, in the stands
+    assert not feet_on_pitch([10, 92, 20, 100], mask)     # tiny figure cut off at the bottom edge
+
+
+def test_kit_colour_rule():
+    yellow_rule = {"class": "referee", "hue": [20, 34], "min_sat": 70, "min_val": 110}
+    assert matches((28, 150, 200), yellow_rule)
+    assert not matches((100, 150, 200), yellow_rule)      # blue shirt
+    assert not matches((28, 30, 200), yellow_rule)        # too grey
+    pink_rule = {"class": "goalkeeper", "hue": [160, 179]}
+    assert matches((170, 100, 100), pink_rule)

@@ -1,8 +1,13 @@
-# footage, frames and exports stay local
-data/*
-!data/.gitkeep
+# footage, frames and generated datasets stay local
+data/raw/
+data/frames/
+data/prelabels/
+data/yolo_dataset/
+data/export/
+cvat_import/
 
-# model training output
+# model weights (download link in README)
+models/*.onnx
 runs/
 *.pt
 

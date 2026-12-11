@@ -1,134 +1,118 @@
-# Football Broadcast Annotation with CVAT
+# Football Broadcast Annotation – Model-Assisted Labelling for CVAT
 
-A small computer vision dataset of football broadcast frames, labelled by hand in **CVAT** for player, goalkeeper, referee and ball detection. It also includes Python tools to prepare the frames, check the labels for mistakes, and convert them into a format a YOLO model can train on.
-
-The project covers the full path from raw video to training-ready data:
+A small computer vision dataset of football match frames, labelled for **player, goalkeeper, referee and ball**. The project covers the full path from raw video to a training-ready dataset, with quality checks along the way:
 
 ```
-match video ──► extract_frames.py ──► CVAT (labelling) ──► COCO export
-                                                              │
-                          validate_annotations.py ◄───────────┤  (fix errors in CVAT, export again)
-                          visualize.py            ◄───────────┤
-                          coco_to_yolo.py         ◄───────────┘
-                                │
-                                ▼
-                         train_yolo.py (optional)
+match videos ─► extract_frames.py ─► auto_label.py ─► apply_overrides.py ─► validate_annotations.py
+                                     (YOLOX-s       (kit-colour rules:          │   (fix, re-run)
+                                      pre-labels)    referee / goalkeeper)      ▼
+                                                                         visualize.py (spot-check)
+                                                                                │
+                                         CVAT  ◄─── COCO 1.0 import ◄───────────┤
+                                     (review & correct)                         ▼
+                                                                         coco_to_yolo.py ─► train_yolo.py
 ```
+
+Labels are produced by a pretrained detector plus simple rules, then checked automatically and spot-checked by eye. They are exported in **COCO 1.0** format so they can be imported into **CVAT** for human review and correction. This "pre-label, then correct" workflow is how labelling teams usually speed up annotation.
+
+![Labelled frames](reports/preview/contact_sheet.jpg)
 
 ## Results
 
-> Fill this in once you finish labelling.
-
 | | |
 |---|---|
-| Source footage | _e.g. 3 clips, ~4 min total_ |
-| Frames labelled | _…_ |
-| Boxes drawn | _…_ (player _…_, goalkeeper _…_, referee _…_, ball _…_) |
-| Time spent labelling | _…_ hours |
-| Issues found by the first quality check | _…_ errors, _…_ warnings |
-| Issues after fixing | 0 errors |
-| YOLO mAP50 (optional) | _…_ overall, ball _…_ |
+| Source footage | 4 free Pexels clips, ~104 s total (floodlit stadium, two league matches, an amateur dirt pitch) |
+| Frames | 209 (1280×720) |
+| Boxes | **1,512** – player 1,344 · referee 80 · goalkeeper 40 · ball 48 |
+| Quality check, first run | 6 frames with no labels found → traced to two bugs in the pitch filter, fixed |
+| Quality check, final | **0 errors, 0 warnings** |
+| Manual spot-check (12 random frames, 81 boxes) | 4 issues → **~95% of boxes correct** (1 missed player in a tight overlap, 1 oversized box, 2 referees labelled as player) |
+| Train / val split | 169 / 40 frames, split in blocks of consecutive frames |
 
-![Labelled frames](reports/preview/contact_sheet.jpg)
+Only 48 of 209 frames have a ball label – see *Known gaps*.
+
+### What the checks caught (and how it was fixed)
+
+| Problem found | How it was found | Fix |
+|---|---|---|
+| Stadium frames with the crowd at the bottom got **no labels** | Validator: "frame with no labels" | Pitch colour now taken from a colour histogram, not a median (a crowd is a noisy mix, the pitch is one colour) |
+| Close-up players cut off at the bottom of the frame were dropped | Validator: "frame with no labels" | Players whose feet are out of frame are checked by the ground beside their legs instead |
+| That fix let **crowd members** at the bottom edge through | Visual spot-check | Small figures cut off at the bottom edge are rejected |
+| Two overlapping players **merged into one box** | Visual spot-check | Duplicate-removal only merges boxes that are almost fully inside each other |
+| A player cut off at the side was labelled **goalkeeper** (shirt sample hit the grass) | Visual spot-check | Boxes touching the side of the frame are not relabelled |
+| Some referees were missed (sample hit the wall behind them) | Visual spot-check | Shirt colour now taken from the most colourful pixels in the shirt area |
+
+### Known gaps
+
+- **Ball:** the detector finds the ball in only ~23% of frames. It is small, often blurred and partly hidden by feet. This is the main thing to fix by hand in CVAT, and the main reason a model trained on this data will detect the ball poorly.
+- **Far-away players** in the stadium clip are sometimes missed (they are ~10 px tall).
+- **Referee/goalkeeper** classes come from kit-colour rules. They don't work when the official overlaps a player in another bright colour, or is cut off at the side of the frame. Clip 1 (too far away) and clip 4 (amateur, no kits) have no rules, so every person there is `player`.
 
 ## Project structure
 
 ```
-config/labels.json             labels to paste into CVAT (Raw label editor)
-config/rules.json              class list and rules used by the quality checks
-ANNOTATION_GUIDELINES.md       how every frame is labelled
-scripts/extract_frames.py      video -> frames, skipping near-duplicates
-scripts/validate_annotations.py  quality checks on the CVAT export -> report + chart
-scripts/visualize.py           draws the labels on frames + a contact sheet
-scripts/coco_to_yolo.py        CVAT COCO export -> YOLO dataset with a train/val split
-scripts/train_yolo.py          optional: train a small YOLOv8 model
-tests/                         pytest tests for the checks and the converter
-data/                          your videos, frames and exports (not uploaded to GitHub)
+config/labels.json               labels to paste into CVAT (Raw label editor)
+config/rules.json                class list and limits used by the quality checks
+config/class_overrides.json      kit-colour rules per clip (referee / goalkeeper)
+ANNOTATION_GUIDELINES.md         the labelling rules (used when reviewing in CVAT)
+scripts/extract_frames.py        video -> frames, skipping near-duplicates
+scripts/auto_label.py            pretrained YOLOX-s -> pre-labels (COCO), crowd filtered out
+scripts/apply_overrides.py       player -> referee / goalkeeper by shirt colour
+scripts/validate_annotations.py  quality checks -> report + class chart
+scripts/visualize.py             draws labels on frames + contact sheet
+scripts/coco_to_yolo.py          COCO -> YOLO dataset with a block-based train/val split
+scripts/train_yolo.py            optional: train YOLOv8n on the dataset
+data/labels/instances_default.json   the final labels (COCO 1.0)
+reports/                         quality reports, class charts, preview images
+tests/                           pytest tests (10)
 ```
 
-## Setup
+Frames and videos are not in the repo (see *Reproduce it*).
+
+## How the auto-labeller works
+
+1. **Detection:** YOLOX-s, pretrained on COCO and run with onnxruntime, finds `person` and `sports ball`. Each frame is also cut into four overlapping tiles and run again, because far-away players are too small for a single 640 px pass. Duplicate boxes from the tiles are then merged.
+2. **Crowd filter:** a person is kept only if their feet are on the pitch. The pitch colour is estimated per frame from a colour histogram of the lower part of the image, so it works on both grass and dirt.
+3. **Ball:** at most one ball per frame (the highest-scoring one).
+4. **Officials:** every kept person starts as `player`. `apply_overrides.py` then relabels them by the colour of the shirt area, using one rule per clip, e.g. *clip 3: lime shirt → goalkeeper, light-blue shirt → referee*.
+
+## Reproduce it
 
 ```bash
 pip install -r requirements.txt
-python -m pytest            # should print 7 passed
+python -m pytest                      # 10 passed
+
+# 1. model (35 MB)
+curl -L -o models/yolox_s.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx
+
+# 2. footage: download the 4 clips listed in data/SOURCES.md into data/raw/ (1280x720 versions)
+
+# 3. frames
+python scripts/extract_frames.py --video data/raw/clip1_stadium.mp4  --out data/frames --every 30
+python scripts/extract_frames.py --video data/raw/clip2_attack.mp4   --out data/frames --every 30
+python scripts/extract_frames.py --video data/raw/clip3_midfield.mp4 --out data/frames --every 30
+python scripts/extract_frames.py --video data/raw/clip4_pitch.mp4    --out data/frames --every 15
+
+# 4. labels
+python scripts/auto_label.py      --images data/frames --out data/prelabels/instances_default.json
+python scripts/apply_overrides.py --coco data/prelabels/instances_default.json --out data/labels/instances_default.json
+
+# 5. checks
+python scripts/validate_annotations.py --coco data/labels/instances_default.json
+python scripts/visualize.py --coco data/labels/instances_default.json --images data/frames
+
+# 6. YOLO dataset (+ optional training)
+python scripts/coco_to_yolo.py --coco data/labels/instances_default.json --images data/frames --out data/yolo_dataset
+pip install ultralytics && python scripts/train_yolo.py --data data/yolo_dataset/data.yaml --epochs 30
 ```
 
-## Step 1 – Get some footage
-
-You need 2–5 minutes of football video that you are allowed to use. Some options:
-
-- Free stock football clips (e.g. from Pexels, whose licence allows free use)
-- Match clips from a public Kaggle dataset (check the dataset's licence)
-- A local or college match you record yourself on your phone
-
-Wide "broadcast-style" shots of the pitch work best. Put the videos in `data/raw/`.
-
-## Step 2 – Extract frames
-
-```bash
-python scripts/extract_frames.py --video data/raw/match1.mp4 --out data/frames --every 15 --width 1280
-```
-
-This keeps one frame in every 15 (about 2 per second at 30 fps) and skips frames that are almost identical to the previous one. **Aim for 100–150 frames in total.** Delete any frames that are only graphics, logos or crowd.
-
-## Step 3 – Label in CVAT
+## Reviewing the labels in CVAT
 
 1. Create a free account at **app.cvat.ai**.
-2. **Projects → + → Create a new project.** Name it `football-broadcast`.
-3. In the labels section, open the **Raw** tab, paste the contents of `config/labels.json`, click **Done**, then **Submit & Open**.
-4. In the project, **create a new task**. Name it after the clip (e.g. `match1`) and upload the frames from `data/frames`. Submit.
-5. Open the task's **job** and start labelling with the **rectangle** tool, following `ANNOTATION_GUIDELINES.md`.
-   - `N` starts drawing a new box, and `F` / `D` move to the next / previous frame.
-   - Choose the label before drawing, or change it afterwards in the objects sidebar.
-   - Save often (`Ctrl+S`).
-6. When finished, set the job state to **completed**.
-
-## Step 4 – Export
-
-In the task, choose **Actions → Export task dataset**, pick the **COCO 1.0** format and start the export. Download the zip when it's ready and unzip it into `data/export/`. The labels are in `data/export/annotations/instances_default.json`.
-
-## Step 5 – Check the labels
-
-```bash
-python scripts/validate_annotations.py --coco data/export/annotations/instances_default.json
-```
-
-This writes `reports/quality_report.md` and `reports/class_counts.png`. It checks for:
-
-| Check | Why it matters |
-|---|---|
-| Box has zero size or goes outside the image | Breaks training or gives wrong coordinates |
-| Box smaller than the minimum size | Usually a mis-click |
-| Two near-identical boxes of the same class | Duplicate label; the model learns to predict two objects |
-| More balls / goalkeepers / referees than possible | Usually a wrong class chosen |
-| Label not in the agreed class list | Typo or a stray label |
-| Frame with no labels | A frame that may have been skipped by mistake |
-
-**Write down how many errors and warnings the first run finds**, then fix them in CVAT, export again and rerun until there are 0 errors. Record both numbers in the Results table.
-
-Then look at the labels by eye:
-
-```bash
-python scripts/visualize.py --coco data/export/annotations/instances_default.json --images data/frames
-```
-
-## Step 6 – Convert to YOLO format
-
-```bash
-python scripts/coco_to_yolo.py --coco data/export/annotations/instances_default.json --images data/frames --out data/yolo_dataset
-```
+2. **Projects → + → Create a new project** (`football-broadcast`). Under labels, open the **Raw** tab, paste `config/labels.json`, then **Done → Submit & Open**.
+3. **Create a task** in the project and upload all frames from `data/frames` (or `frames.zip`).
+4. On the task, **Actions → Upload annotations**, choose **COCO 1.0**, and select `cvat_import/football_labels_coco.zip`. The model labels appear on every frame.
+5. Open the job and correct the labels using `ANNOTATION_GUIDELINES.md`. Mainly add missing balls, fix referees and goalkeepers, and add far-away players. `N` draws a box and `F` / `D` go to the next / previous frame.
+6. **Actions → Export task dataset → COCO 1.0**, then re-run `validate_annotations.py` on the export to check your corrections.
 
 **Why the train/val split is done in blocks:** neighbouring video frames look almost the same. With a random split, near-copies land in both train and val, and the validation score looks better than the model really is. So consecutive frames are kept together and whole blocks go to validation.
-
-## Step 7 (optional) – Train a small detector
-
-```bash
-pip install ultralytics
-python scripts/train_yolo.py --data data/yolo_dataset/data.yaml --epochs 30
-```
-
-This trains the smallest YOLOv8 model on CPU (a GPU is faster if you have one) and prints the score for each class. With this little data, expect players to be detected well and the ball poorly, because it is tiny and often blurred. That gap shows why careful ball labelling and more data matter.
-
-## What I learned
-
-> Fill this in with your own notes – for example, which cases were hardest to label consistently, what the quality check caught, and how long a frame took on average.

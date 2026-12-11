@@ -1,6 +1,7 @@
 opencv-python>=4.8
 numpy>=1.24
 matplotlib>=3.7
+onnxruntime>=1.16
 pytest>=7.0
 # optional, only for scripts/train_yolo.py:
 # ultralytics>=8.0

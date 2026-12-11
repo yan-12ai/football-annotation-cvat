@@ -1,0 +1,42 @@
+[
+  {
+    "name": "player",
+    "color": "#3d7eff",
+    "type": "rectangle",
+    "attributes": [
+      {
+        "name": "occluded_heavily",
+        "mutable": true,
+        "input_type": "checkbox",
+        "default_value": "false",
+        "values": ["false"]
+      }
+    ]
+  },
+  {
+    "name": "goalkeeper",
+    "color": "#ffb020",
+    "type": "rectangle",
+    "attributes": []
+  },
+  {
+    "name": "referee",
+    "color": "#111111",
+    "type": "rectangle",
+    "attributes": []
+  },
+  {
+    "name": "ball",
+    "color": "#ff3b3b",
+    "type": "rectangle",
+    "attributes": [
+      {
+        "name": "motion_blur",
+        "mutable": true,
+        "input_type": "checkbox",
+        "default_value": "false",
+        "values": ["false"]
+      }
+    ]
+  }
+]

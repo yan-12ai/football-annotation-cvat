@@ -1,0 +1,11 @@
+# footage, frames and exports stay local
+data/*
+!data/.gitkeep
+
+# model training output
+runs/
+*.pt
+
+__pycache__/
+.pytest_cache/
+.venv/

@@ -1,0 +1,15 @@
+{
+  "classes": ["player", "goalkeeper", "referee", "ball"],
+  "min_box_size_px": {
+    "player": 8,
+    "goalkeeper": 8,
+    "referee": 8,
+    "ball": 3
+  },
+  "max_per_frame": {
+    "ball": 1,
+    "goalkeeper": 2,
+    "referee": 4
+  },
+  "duplicate_iou_threshold": 0.9
+}

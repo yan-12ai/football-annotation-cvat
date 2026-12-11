@@ -10,6 +10,7 @@ Example:
 """
 
 import argparse
+from pathlib import Path
 
 
 def main():
@@ -17,7 +18,7 @@ def main():
     parser.add_argument("--data", default="data/yolo_dataset/data.yaml", help="data.yaml from coco_to_yolo.py")
     parser.add_argument("--model", default="yolov8n.pt", help="Starting weights (n = smallest, fine on a laptop)")
     parser.add_argument("--epochs", type=int, default=30)
-    parser.add_argument("--imgsz", type=int, default=960, help="Bigger helps small objects like the ball")
+    parser.add_argument("--imgsz", type=int, default=640, help="960 helps small objects like the ball, but is ~2x slower")
     parser.add_argument("--device", default="cpu", help="'cpu', or '0' for an NVIDIA GPU")
     args = parser.parse_args()
 
@@ -28,7 +29,7 @@ def main():
 
     model = YOLO(args.model)
     model.train(data=args.data, epochs=args.epochs, imgsz=args.imgsz, device=args.device,
-                project="runs", name="football", exist_ok=True)
+                project=str(Path("runs").resolve()), name="football", exist_ok=True)
     metrics = model.val()
 
     print("\nPer-class mAP50:")

@@ -28,6 +28,7 @@ Labels are produced by a pretrained detector plus simple rules, then checked aut
 | Quality check, final | **0 errors, 0 warnings** |
 | Manual spot-check (12 random frames, 81 boxes) | 4 issues → **~95% of boxes correct** (1 missed player in a tight overlap, 1 oversized box, 2 referees labelled as player) |
 | Train / val split | 169 / 40 frames, split in blocks of consecutive frames |
+| YOLOv8n trained on it (40 epochs, 640 px, CPU) | **mAP50 0.645** overall – player 0.92 · goalkeeper 0.96 · referee 0.66 · ball 0.04 (see *Training results*) |
 
 Only 48 of 209 frames have a ball label – see *Known gaps*.
 
@@ -103,7 +104,7 @@ python scripts/visualize.py --coco data/labels/instances_default.json --images d
 
 # 6. YOLO dataset (+ optional training)
 python scripts/coco_to_yolo.py --coco data/labels/instances_default.json --images data/frames --out data/yolo_dataset
-pip install ultralytics && python scripts/train_yolo.py --data data/yolo_dataset/data.yaml --epochs 30
+pip install ultralytics && python scripts/train_yolo.py --data data/yolo_dataset/data.yaml --epochs 40
 ```
 
 ## Reviewing the labels in CVAT
@@ -114,5 +115,25 @@ pip install ultralytics && python scripts/train_yolo.py --data data/yolo_dataset
 4. On the task, **Actions → Upload annotations**, choose **COCO 1.0**, and select `cvat_import/football_labels_coco.zip`. The model labels appear on every frame.
 5. Open the job and correct the labels using `ANNOTATION_GUIDELINES.md`. Mainly add missing balls, fix referees and goalkeepers, and add far-away players. `N` draws a box and `F` / `D` go to the next / previous frame.
 6. **Actions → Export task dataset → COCO 1.0**, then re-run `validate_annotations.py` on the export to check your corrections.
+
+## Training results
+
+A YOLOv8n model (pretrained on COCO, 3.1M parameters) was fine-tuned on the dataset for 40 epochs at 640 px on a 2-core CPU, which took about 50 minutes.
+
+| Class | Val boxes | Precision | Recall | mAP50 | mAP50-95 |
+|---|---|---|---|---|---|
+| player | 277 | 0.92 | 0.82 | 0.92 | 0.66 |
+| goalkeeper | 10 | 0.77 | 1.00 | 0.96 | 0.86 |
+| referee | 20 | 0.85 | 0.60 | 0.66 | 0.58 |
+| ball | 9 | 1.00 | 0.00 | 0.04 | 0.01 |
+| **all** | 316 | 0.89 | 0.60 | **0.645** | 0.53 |
+
+Curves, the confusion matrix and example predictions are in `reports/training/`.
+
+**How to read these numbers:**
+- The validation labels come from the same auto-labelling pipeline, so the score measures how well the trained model reproduces those labels. It is not accuracy against human-checked ground truth. Correcting the labels in CVAT and retraining would give a truer score.
+- Validation has 40 frames from clips 2–4 (none from the far-away stadium clip), so the scores are rough. Goalkeeper's 0.96 rests on only 10 boxes.
+- The **ball fails (0.04)** because only 48 frames have a ball label. This confirms the main gap in the data: more ball labels matter most.
+- Some **referees are predicted as players**, mirroring the referees the kit-colour rules missed in the training labels. The model learns its labels' mistakes too.
 
 **Why the train/val split is done in blocks:** neighbouring video frames look almost the same. With a random split, near-copies land in both train and val, and the validation score looks better than the model really is. So consecutive frames are kept together and whole blocks go to validation.
